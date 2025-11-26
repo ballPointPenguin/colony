@@ -2,14 +2,31 @@ import { Component, createSignal, onMount, onCleanup } from 'solid-js';
 import { MetricCard } from './MetricCard';
 import { Hexagon } from './Hexagon';
 import { audioEngine, BeeDrone } from '../audio';
+import { SimulationEngine } from '../simulation';
 
 export const Dashboard: Component = () => {
-  const [population, setPopulation] = createSignal(1247);
-  const [weather, setWeather] = createSignal('Sunny');
-  const [temperature, setTemperature] = createSignal(72);
-  const [honeyStores, setHoneyStores] = createSignal(8450);
+  // Create simulation engine
+  const simulation = new SimulationEngine({
+    startPopulation: 1000,
+    startHoney: 5000,
+  });
+
+  // Simulation state signals
+  const [population, setPopulation] = createSignal(1000);
+  const [honeyStores, setHoneyStores] = createSignal(5000);
+  const [health, setHealth] = createSignal(85);
+  const [productivity, setProductivity] = createSignal(70);
+  const [morale, setMorale] = createSignal(75);
+
+  // Time state signals
   const [season, setSeason] = createSignal('Spring');
-  const [day, setDay] = createSignal(42);
+  const [day, setDay] = createSignal(60);
+  const [year, setYear] = createSignal(1);
+
+  // Weather state signals
+  const [weatherCondition, setWeatherCondition] = createSignal('Clear');
+  const [weatherEmoji, setWeatherEmoji] = createSignal('☀️');
+  const [temperature, setTemperature] = createSignal(65);
 
   // Audio state
   const [audioInitialized, setAudioInitialized] = createSignal(false);
@@ -49,14 +66,39 @@ export const Dashboard: Component = () => {
     }
   };
 
-  // Simulate some dynamic data
+  // Start simulation and subscribe to updates
   onMount(() => {
-    const interval = setInterval(() => {
-      setPopulation((p) => p + Math.floor(Math.random() * 10 - 3));
-      setHoneyStores((h) => Math.max(0, h + Math.floor(Math.random() * 50 - 20)));
-    }, 3000);
+    // Subscribe to colony state changes
+    const unsubscribeColony = simulation.subscribe((colonyState) => {
+      setPopulation(colonyState.population);
+      setHoneyStores(colonyState.honeyStores);
+      setHealth(colonyState.health);
+      setProductivity(colonyState.productivity);
+      setMorale(colonyState.morale);
+    });
 
-    return () => clearInterval(interval);
+    // Update time and weather every second
+    const interval = setInterval(() => {
+      const timeState = simulation.getTimeState();
+      const weatherState = simulation.getWeatherState();
+
+      setSeason(timeState.season);
+      setDay(timeState.day);
+      setYear(timeState.year);
+
+      setWeatherCondition(weatherState.condition);
+      setWeatherEmoji(simulation.getWeatherEmoji());
+      setTemperature(weatherState.temperature);
+    }, 1000);
+
+    // Start the simulation
+    simulation.start();
+
+    return () => {
+      clearInterval(interval);
+      unsubscribeColony();
+      simulation.stop();
+    };
   });
 
   // Cleanup audio on unmount
@@ -128,10 +170,11 @@ export const Dashboard: Component = () => {
               <h2 class="text-2xl font-bold text-amber-400">
                 {season()} - Day {day()}
               </h2>
-              <p class="text-amber-200/60 text-sm">Year 1</p>
+              <p class="text-amber-200/60 text-sm">Year {year()}</p>
             </div>
             <div class="text-right">
-              <p class="text-lg text-amber-300">{weather()}</p>
+              <p class="text-4xl mb-1">{weatherEmoji()}</p>
+              <p class="text-lg text-amber-300">{weatherCondition()}</p>
               <p class="text-3xl font-bold text-gold-400">{temperature()}°F</p>
             </div>
           </div>
@@ -155,14 +198,14 @@ export const Dashboard: Component = () => {
           />
           <MetricCard
             title="Hive Health"
-            value="92%"
+            value={`${Math.round(health())}%`}
             subtitle="Overall wellness"
             variant="blue"
             icon="💚"
           />
           <MetricCard
             title="Productivity"
-            value="High"
+            value={`${Math.round(productivity())}%`}
             subtitle="Foraging efficiency"
             variant="wood"
             icon="⚡"
@@ -178,14 +221,32 @@ export const Dashboard: Component = () => {
           <Hexagon size="sm" variant="amber" />
         </div>
 
-        {/* Placeholder for future features */}
-        <div class="p-8 bg-dark-900/30 border-2 border-dashed border-wood-500/30 rounded-lg text-center">
-          <p class="text-amber-200/50 text-lg">
-            Colony management interface coming soon...
-          </p>
-          <p class="text-amber-300/30 text-sm mt-2">
-            Queens, drones, swarming, and more
-          </p>
+        {/* Simulation Info */}
+        <div class="p-8 bg-dark-900/30 border-2 border-wood-500/30 rounded-lg">
+          <h3 class="text-xl font-bold text-gold-400 mb-4">Autonomous Simulation Active</h3>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="text-amber-200/70 mb-2">
+                <strong class="text-amber-300">Time Scale:</strong> 1 real hour = 1 colony year
+              </p>
+              <p class="text-amber-200/70 mb-2">
+                <strong class="text-amber-300">Location:</strong> Moab, Utah climate model
+              </p>
+              <p class="text-amber-200/70">
+                <strong class="text-amber-300">Morale:</strong> {Math.round(morale())}%
+              </p>
+            </div>
+            <div class="text-amber-300/50 text-xs">
+              <p class="mb-2">
+                Watch the colony evolve autonomously through seasons. Population grows in spring,
+                productivity peaks in summer, stores are built for winter survival.
+              </p>
+              <p>
+                Weather patterns affect foraging. Temperature extremes stress the hive.
+                Manage resources or watch nature take its course.
+              </p>
+            </div>
+          </div>
         </div>
       </main>
     </div>

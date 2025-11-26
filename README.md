@@ -53,15 +53,49 @@ npm run build
 ### Design Philosophy
 Hexagons everywhere! The UI embraces geometric bee-inspired shapes with warm, organic colors contrasted by occasional vibrant blues.
 
-## Future Plans
+## Autonomous Simulation
 
+Colony features a fully autonomous simulation engine that runs without player intervention:
+
+### Time System
+- **Time Scale**: 1 real-time hour = 1 colony year (365 days)
+- **Update Rate**: Every real second = ~0.1 colony days (~2.4 colony hours)
+- **Seasons**: Spring, Summer, Fall, Winter with distinct characteristics
+
+### Weather & Climate
+- Modeled after **Moab, Utah** high desert climate
+- Dynamic weather patterns (Clear, Cloudy, Rainy, Thunderstorms, Snow, Windy)
+- Temperature ranges by season:
+  - Spring: 50-75°F
+  - Summer: 85-105°F (extreme heat)
+  - Fall: 55-80°F
+  - Winter: 20-45°F (freezing temps)
+- Low humidity, minimal precipitation (~9 inches/year)
+- Weather affects foraging and colony health
+
+### Colony Dynamics
+- **Population**: Grows in spring/summer, declines in winter
+  - Spring: Rapid growth (queen laying heavily)
+  - Summer: Slower growth (heat stress)
+  - Fall: Stabilization then decline
+  - Winter: Population decline (no new brood)
+- **Honey Production**: Dependent on favorable weather and season
+  - Produced during spring/summer/fall when conditions allow
+  - Consumed daily based on population
+- **Health**: Affected by food stores, weather stress, overcrowding
+- **Productivity**: Foraging efficiency varies by season and weather
+- **Morale**: Composite metric of overall colony wellbeing
+
+### Future Plans
+
+- Player interventions and decision points
 - Queen and drone production mechanics
 - Swarming system
-- Resource management (pollen, nectar, honey)
-- Environmental challenges (weather, predators, disease)
+- More granular resource management (pollen, nectar, wax)
+- Environmental challenges (predators, disease, parasites)
 - More procedural sounds (buzzing workers, queen calls, alarm pheromones)
 - LocalStorage/IndexedDB for save states
-- Turn-based or tick-based time progression
+- Seasonal event system
 
 ## Audio System Details
 
@@ -101,11 +135,16 @@ drone.stop(1.0); // 1 second fade
 ```
 colony/
 ├── src/
-│   ├── audio/           # Web Audio API engine and generators
+│   ├── audio/              # Web Audio API engine and generators
 │   │   ├── AudioEngine.ts
 │   │   ├── BeeDrone.ts
 │   │   └── index.ts
-│   ├── components/      # SolidJS components
+│   ├── simulation/         # Autonomous simulation engine
+│   │   ├── TimeManager.ts      # Calendar and time progression
+│   │   ├── WeatherSystem.ts    # Moab climate model
+│   │   ├── SimulationEngine.ts # Colony dynamics
+│   │   └── index.ts
+│   ├── components/         # SolidJS components
 │   │   ├── Dashboard.tsx
 │   │   ├── Hexagon.tsx
 │   │   └── MetricCard.tsx

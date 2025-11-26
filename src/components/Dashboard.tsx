@@ -1,6 +1,7 @@
-import { Component, createSignal, onMount } from 'solid-js';
+import { Component, createSignal, onMount, onCleanup } from 'solid-js';
 import { MetricCard } from './MetricCard';
 import { Hexagon } from './Hexagon';
+import { audioEngine, BeeDrone } from '../audio';
 
 export const Dashboard: Component = () => {
   const [population, setPopulation] = createSignal(1247);
@@ -9,6 +10,44 @@ export const Dashboard: Component = () => {
   const [honeyStores, setHoneyStores] = createSignal(8450);
   const [season, setSeason] = createSignal('Spring');
   const [day, setDay] = createSignal(42);
+
+  // Audio state
+  const [audioInitialized, setAudioInitialized] = createSignal(false);
+  const [droneActive, setDroneActive] = createSignal(false);
+  const [droneIntensity, setDroneIntensity] = createSignal(0.7);
+  let beeDrone: BeeDrone | null = null;
+
+  // Initialize audio on first user interaction
+  const initializeAudio = async () => {
+    if (!audioInitialized()) {
+      await audioEngine.initialize();
+      await audioEngine.resume();
+      beeDrone = new BeeDrone();
+      setAudioInitialized(true);
+    }
+  };
+
+  // Toggle drone ambiance
+  const toggleDrone = async () => {
+    await initializeAudio();
+
+    if (droneActive()) {
+      beeDrone?.stop(0.5);
+      setDroneActive(false);
+    } else {
+      beeDrone?.start();
+      beeDrone?.setIntensity(droneIntensity());
+      setDroneActive(true);
+    }
+  };
+
+  // Update drone intensity
+  const updateIntensity = (value: number) => {
+    setDroneIntensity(value);
+    if (droneActive()) {
+      beeDrone?.setIntensity(value);
+    }
+  };
 
   // Simulate some dynamic data
   onMount(() => {
@@ -20,16 +59,61 @@ export const Dashboard: Component = () => {
     return () => clearInterval(interval);
   });
 
+  // Cleanup audio on unmount
+  onCleanup(() => {
+    if (droneActive()) {
+      beeDrone?.stop(0.1);
+    }
+  });
+
   return (
     <div class="min-h-screen bg-dark-950 text-amber-50">
       {/* Header */}
       <header class="border-b-2 border-gold-500/30 bg-dark-900/50 backdrop-blur-sm">
         <div class="container mx-auto px-4 py-6">
-          <div class="flex items-center gap-4">
-            <Hexagon size="sm" variant="gold" class="flex-shrink-0" />
-            <div>
-              <h1 class="text-4xl font-bold text-gold-400">Colony</h1>
-              <p class="text-amber-300/70 text-sm">The Hive Mind</p>
+          <div class="flex items-center justify-between gap-4">
+            <div class="flex items-center gap-4">
+              <Hexagon size="sm" variant="gold" class="flex-shrink-0" />
+              <div>
+                <h1 class="text-4xl font-bold text-gold-400">Colony</h1>
+                <p class="text-amber-300/70 text-sm">The Hive Mind</p>
+              </div>
+            </div>
+
+            {/* Audio Controls */}
+            <div class="flex items-center gap-4">
+              <div class="flex flex-col gap-2">
+                <button
+                  onClick={toggleDrone}
+                  class={`
+                    px-4 py-2 rounded-lg font-semibold transition-all
+                    ${
+                      droneActive()
+                        ? 'bg-hive-blue-500 text-white hover:bg-hive-blue-400'
+                        : 'bg-wood-600 text-amber-100 hover:bg-wood-500'
+                    }
+                  `}
+                >
+                  {droneActive() ? '🔊 Drone Active' : '🔇 Activate Drone'}
+                </button>
+                {droneActive() && (
+                  <div class="flex items-center gap-2">
+                    <label class="text-xs text-amber-300/70">Intensity:</label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.1"
+                      value={droneIntensity()}
+                      onInput={(e) => updateIntensity(parseFloat(e.currentTarget.value))}
+                      class="w-24 accent-gold-500"
+                    />
+                    <span class="text-xs text-amber-400 w-8">
+                      {Math.round(droneIntensity() * 100)}%
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>

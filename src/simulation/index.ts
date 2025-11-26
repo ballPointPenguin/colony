@@ -5,4 +5,4 @@ export { WeatherSystem } from './WeatherSystem';
 export type { WeatherState, WeatherCondition } from './WeatherSystem';
 
 export { SimulationEngine } from './SimulationEngine';
-export type { ColonyState } from './SimulationEngine';
+export type { ColonyState, PopulationBreakdown } from './SimulationEngine';

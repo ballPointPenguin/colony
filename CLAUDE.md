@@ -40,7 +40,7 @@ The game runs on a three-layer simulation architecture:
 3. **SimulationEngine** (`src/simulation/SimulationEngine.ts`)
    - Central orchestrator that coordinates time and weather
    - Updates colony state every tick (every real second)
-   - Manages: population, honey stores, health, productivity, morale
+   - Manages: population (workers/drones/queens), honey stores, health, productivity, morale, swarm readiness
    - Uses observer pattern to broadcast state changes to UI
 
 **Key Pattern**: All three simulation classes use a pub/sub (observer) pattern where components subscribe to updates rather than polling state. This allows the simulation to run autonomously while the UI reactively updates.
@@ -146,3 +146,45 @@ The WeatherSystem models a **high desert climate** (Moab, Utah):
 - Winter cold (20-45°F)
 
 When adding weather-dependent features, use `weatherSystem.isFavorableForBees()` to check conditions.
+
+## Population Types and Swarming
+
+### Population Breakdown
+
+The colony tracks three bee types in `PopulationBreakdown`:
+
+- **Workers**: Female bees that do all the work (90-99% of colony). Growth/decline varies by season.
+- **Drones**: Male bees (0-5%). Only raised in spring/summer, expelled in fall, absent in winter. Player can adjust target ratio (0-10%) via `setTargetDroneRatio()`.
+- **Queens**: Usually 1. Essential for brood production. Leaves with swarm.
+
+### Swarming Mechanic
+
+Swarming is a player-triggered action that becomes available when conditions are met:
+
+**Swarm Readiness Factors** (calculated in `updateSwarmReadiness()`):
+- Season: Spring or early summer only (30% weight)
+- Population: 20,000+ workers for full factor (35% weight)
+- Honey stores: 3,000+ units for full factor (20% weight)
+- Health: 70%+ for full factor (15% weight)
+
+**Swarm Availability** (`canSwarm()`):
+- Swarm readiness >= 80%
+- At least 1 queen present
+- At least 5,000 workers
+
+**Swarm Effects** (`swarm()`):
+- 50% of workers leave with the old queen
+- 30% of drones leave
+- 25% of honey taken
+- Queen count decreases by 1
+- Productivity temporarily reduced by 40%
+- Swarm readiness resets to 0
+
+### Adding New Bee Types or Behaviors
+
+When modifying population mechanics:
+1. Update `PopulationBreakdown` interface if adding new types
+2. Modify `updatePopulation()` to handle the new type's lifecycle
+3. Consider seasonal effects (drones are seasonal)
+4. Update swarm mechanics if the new type should participate
+5. Update Dashboard UI to display the new breakdown

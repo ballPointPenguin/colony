@@ -6,17 +6,28 @@
 import { TimeManager, type TimeState, type Season } from './TimeManager';
 import { WeatherSystem, type WeatherState } from './WeatherSystem';
 
+export interface PopulationBreakdown {
+  workers: number;
+  drones: number;
+  queens: number;
+}
+
 export interface ColonyState {
-  population: number;
+  population: number;           // Total bees (workers + drones + queens)
+  populationBreakdown: PopulationBreakdown;
   honeyStores: number;
-  health: number;        // 0-100%
-  productivity: number;  // 0-100%
-  morale: number;        // 0-100%
+  health: number;               // 0-100%
+  productivity: number;         // 0-100%
+  morale: number;               // 0-100%
+  swarmReadiness: number;       // 0-100%, when 100% swarm action available
+  targetDroneRatio: number;     // 0-0.10, player-adjustable target drone percentage
 }
 
 interface SimulationConfig {
   startPopulation?: number;
   startHoney?: number;
+  startQueens?: number;
+  targetDroneRatio?: number;
 }
 
 export class SimulationEngine {
@@ -35,12 +46,27 @@ export class SimulationEngine {
     this.timeManager = new TimeManager();
     this.weatherSystem = new WeatherSystem();
 
+    const startPopulation = config.startPopulation || 1000;
+    const startQueens = config.startQueens || 1;
+    const targetDroneRatio = config.targetDroneRatio || 0.02; // Default 2% drones
+
+    // Initial population breakdown (spring start, minimal drones)
+    const initialDrones = Math.floor(startPopulation * 0.01); // 1% drones at start
+    const initialWorkers = startPopulation - initialDrones - startQueens;
+
     this.colonyState = {
-      population: config.startPopulation || 1000,
+      population: startPopulation,
+      populationBreakdown: {
+        workers: initialWorkers,
+        drones: initialDrones,
+        queens: startQueens,
+      },
       honeyStores: config.startHoney || 5000,
       health: 85,
       productivity: 70,
       morale: 75,
+      swarmReadiness: 0,
+      targetDroneRatio: targetDroneRatio,
     };
 
     // Subscribe to time updates
@@ -79,6 +105,7 @@ export class SimulationEngine {
     this.updateHealth(timeState, weather);
     this.updateProductivity(timeState, weather);
     this.updateMorale(timeState, weather);
+    this.updateSwarmReadiness(timeState);
 
     // Notify subscribers
     this.notifySubscribers();
@@ -86,44 +113,97 @@ export class SimulationEngine {
 
   /**
    * Update population based on season and conditions
+   * Now handles workers, drones, and queens separately
    */
   private updatePopulation(timeState: TimeState, weather: WeatherState): void {
     const { season } = timeState;
-    let growthRate = 0;
+    const { workers, drones, queens } = this.colonyState.populationBreakdown;
+    const { targetDroneRatio } = this.colonyState;
 
-    // Seasonal population dynamics
-    switch (season) {
-      case 'Spring':
-        // Rapid growth - queen is laying heavily
-        growthRate = this.POPULATION_GROWTH_RATE * 1.5;
-        break;
-      case 'Summer':
-        // Continued growth but slower (heat stress)
-        growthRate = this.POPULATION_GROWTH_RATE * 0.8;
-        break;
-      case 'Fall':
-        // Population stabilizes then starts declining
-        growthRate = -this.POPULATION_DEATH_RATE * 0.5;
-        break;
-      case 'Winter':
-        // Population decline - no new brood
-        growthRate = -this.POPULATION_DEATH_RATE * 1.5;
-        break;
+    // No queen = no new brood, accelerated decline
+    const hasQueen = queens > 0;
+
+    // === WORKER DYNAMICS ===
+    let workerGrowthRate = 0;
+    if (hasQueen) {
+      switch (season) {
+        case 'Spring':
+          workerGrowthRate = this.POPULATION_GROWTH_RATE * 1.5;
+          break;
+        case 'Summer':
+          workerGrowthRate = this.POPULATION_GROWTH_RATE * 0.8;
+          break;
+        case 'Fall':
+          workerGrowthRate = -this.POPULATION_DEATH_RATE * 0.5;
+          break;
+        case 'Winter':
+          workerGrowthRate = -this.POPULATION_DEATH_RATE * 1.5;
+          break;
+      }
+    } else {
+      // Queenless colony declines rapidly
+      workerGrowthRate = -this.POPULATION_DEATH_RATE * 2;
     }
 
-    // Weather effects
+    // Weather effects on workers
     if (!this.weatherSystem.isFavorableForBees()) {
-      growthRate *= 0.7; // Stress reduces growth
+      workerGrowthRate *= 0.7;
     }
 
-    // Starvation check
+    // Starvation effects
     if (this.colonyState.honeyStores < 500) {
-      growthRate -= 0.02; // Increased mortality when food is scarce
+      workerGrowthRate -= 0.02;
     }
 
-    // Apply population change
-    const change = this.colonyState.population * growthRate * 0.1; // 0.1 = tick rate
-    this.colonyState.population = Math.max(100, Math.round(this.colonyState.population + change));
+    const workerChange = workers * workerGrowthRate * 0.1;
+    let newWorkers = Math.max(50, Math.round(workers + workerChange));
+    newWorkers = Math.min(59000, newWorkers); // Leave room for drones/queens
+
+    // === DRONE DYNAMICS ===
+    // Drones are only raised in spring/summer, expelled in fall, absent in winter
+    let newDrones = drones;
+    const currentDroneRatio = drones / (workers + drones + queens);
+
+    if (hasQueen) {
+      switch (season) {
+        case 'Spring':
+        case 'Summer':
+          // Raise drones toward target ratio
+          if (currentDroneRatio < targetDroneRatio) {
+            const droneGrowthRate = this.POPULATION_GROWTH_RATE * 2; // Faster growth to reach target
+            const droneChange = Math.max(1, Math.floor(workers * droneGrowthRate * 0.1 * 0.1));
+            newDrones = Math.min(3000, drones + droneChange); // Cap at 3000 drones
+          }
+          break;
+        case 'Fall':
+          // Workers expel drones before winter
+          newDrones = Math.max(0, Math.floor(drones * 0.95)); // 5% reduction per tick
+          break;
+        case 'Winter':
+          // No drones in winter
+          newDrones = 0;
+          break;
+      }
+    } else {
+      // Queenless: drones may increase (laying workers), then die off
+      newDrones = Math.max(0, Math.floor(drones * 0.98));
+    }
+
+    // === QUEEN DYNAMICS ===
+    // Queens are stable unless they die or leave via swarming
+    // Natural queen death is rare but possible (handled elsewhere via swarm/events)
+    let newQueens = queens;
+    // Queens live 2-5 years, but for now we keep them stable unless a swarm occurs
+
+    // Update breakdown
+    this.colonyState.populationBreakdown = {
+      workers: newWorkers,
+      drones: newDrones,
+      queens: newQueens,
+    };
+
+    // Update total population
+    this.colonyState.population = newWorkers + newDrones + newQueens;
 
     // Natural cap
     this.colonyState.population = Math.min(60000, this.colonyState.population);
@@ -243,10 +323,128 @@ export class SimulationEngine {
   }
 
   /**
+   * Calculate swarm readiness based on colony conditions
+   * Swarming typically occurs in late spring/early summer when colony is thriving
+   */
+  private updateSwarmReadiness(timeState: TimeState): void {
+    const { season, dayOfSeason } = timeState;
+    const { workers, queens } = this.colonyState.populationBreakdown;
+    const { honeyStores, health } = this.colonyState;
+
+    // Can't swarm without a queen or in wrong season
+    if (queens < 1) {
+      this.colonyState.swarmReadiness = 0;
+      return;
+    }
+
+    // Season factor: Only spring and early summer (first half)
+    let seasonFactor = 0;
+    if (season === 'Spring') {
+      // Readiness builds through spring
+      seasonFactor = Math.min(1, dayOfSeason / 60); // Peaks at day 60 of spring
+    } else if (season === 'Summer' && dayOfSeason < 45) {
+      // Early summer still viable, decreasing
+      seasonFactor = 1 - (dayOfSeason / 90);
+    }
+    // Fall and winter: no swarming (seasonFactor = 0)
+
+    // Population factor: Need strong colony (20,000+ workers for full factor)
+    const populationFactor = Math.min(1, workers / 20000);
+
+    // Honey factor: Need good stores (3,000+ for full factor)
+    const honeyFactor = Math.min(1, honeyStores / 3000);
+
+    // Health factor: Healthy colonies swarm (70%+ for full factor)
+    const healthFactor = Math.min(1, health / 70);
+
+    // Calculate overall readiness
+    // All factors must be reasonably high for swarming to be viable
+    const readiness =
+      seasonFactor * 0.3 +
+      populationFactor * 0.35 +
+      honeyFactor * 0.2 +
+      healthFactor * 0.15;
+
+    // Scale to 0-100 and apply a threshold curve (makes it harder to reach 100%)
+    const scaledReadiness = Math.pow(readiness, 0.8) * 100;
+
+    // Gradually adjust (smoothing)
+    const diff = scaledReadiness - this.colonyState.swarmReadiness;
+    this.colonyState.swarmReadiness += diff * 0.1;
+    this.colonyState.swarmReadiness = Math.max(0, Math.min(100, this.colonyState.swarmReadiness));
+  }
+
+  /**
+   * Check if swarm action is available
+   */
+  canSwarm(): boolean {
+    return (
+      this.colonyState.swarmReadiness >= 80 &&
+      this.colonyState.populationBreakdown.queens >= 1 &&
+      this.colonyState.populationBreakdown.workers >= 5000
+    );
+  }
+
+  /**
+   * Execute swarm action
+   * The old queen leaves with ~50% of workers and some honey
+   * Returns true if swarm was successful
+   */
+  swarm(): boolean {
+    if (!this.canSwarm()) {
+      console.log('🐝 Cannot swarm: conditions not met');
+      return false;
+    }
+
+    const { workers, drones, queens } = this.colonyState.populationBreakdown;
+
+    // Calculate what leaves with the swarm
+    const departingWorkers = Math.floor(workers * 0.5); // 50% of workers leave
+    const departingDrones = Math.floor(drones * 0.3);   // 30% of drones leave
+    const departingHoney = Math.floor(this.colonyState.honeyStores * 0.25); // 25% of honey
+
+    // Update population breakdown
+    this.colonyState.populationBreakdown = {
+      workers: workers - departingWorkers,
+      drones: drones - departingDrones,
+      queens: queens - 1, // Old queen leaves
+    };
+
+    // Update totals
+    this.colonyState.population =
+      this.colonyState.populationBreakdown.workers +
+      this.colonyState.populationBreakdown.drones +
+      this.colonyState.populationBreakdown.queens;
+    this.colonyState.honeyStores -= departingHoney;
+
+    // Reset swarm readiness (new virgin queen needs time)
+    this.colonyState.swarmReadiness = 0;
+
+    // Temporary productivity hit (colony reorganizing)
+    this.colonyState.productivity *= 0.6;
+
+    console.log(`🐝 SWARM! ${departingWorkers.toLocaleString()} workers left with the old queen`);
+    console.log(`   Remaining: ${this.colonyState.population.toLocaleString()} bees, ${this.colonyState.populationBreakdown.queens} queen(s)`);
+
+    // Notify subscribers of the change
+    this.notifySubscribers();
+
+    return true;
+  }
+
+  /**
+   * Set target drone ratio (player control)
+   * @param ratio 0.0 to 0.10 (0% to 10%)
+   */
+  setTargetDroneRatio(ratio: number): void {
+    this.colonyState.targetDroneRatio = Math.max(0, Math.min(0.10, ratio));
+  }
+
+  /**
    * Get current colony state
    */
   getColonyState(): ColonyState {
-    return { ...this.colonyState };
+    return { ...this.colonyState, populationBreakdown: { ...this.colonyState.populationBreakdown } };
   }
 
   /**
